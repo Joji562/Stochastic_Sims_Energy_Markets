@@ -40,15 +40,16 @@ Changes can be parked（暫存）— temporarily moved out of `docs/spectra/chan
 
 ## 2. Always run the quality gates
 
-Run all the gates after each code change and before each commit. All gates must pass.
+Run all six gates after each code change and before each commit. All gates must pass.
 
 1. `uv run ruff format` (formatting)
 2. `uv run ruff check` (linting, typing annotations, cyclomatic complexity, size limits)
 3. `uv run mypy` (strict type check)
 4. `uv run complexipy` (cognitive complexity)
 5. `uv run pytest` (tests)
+6. `git grep --untracked -n -E "noqa|type: ignore" -- src tests` (no suppression comments): the command must give no output. The path limit excludes the documents that state the rule. The option `--untracked` also searches new files that git does not track yet.
 
-The pre-commit hook and CI (`.github/workflows/ci.yml`) run the same gates. The settings are in `pyproject.toml`.
+The pre-commit hook runs gates 1 to 4. CI (`.github/workflows/ci.yml`) runs gates 1 to 5. No tool runs gate 6 automatically, so you must run it. The settings are in `pyproject.toml`.
 
 - Do not use `Any` outside `src/stochastic_sims_energy_markets/external/`. Convert external data into typed objects in that package.
 - Do not use `# noqa`, `# type: ignore` or other comments to make a gate pass. Make the code simpler or correct the types.
