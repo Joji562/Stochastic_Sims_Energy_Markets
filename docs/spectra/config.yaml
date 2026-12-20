@@ -1,5 +1,25 @@
 schema: spec-driven
 
+context: |
+  Tooling: Python managed with uv (pyproject.toml + uv.lock). Use `uv add` for
+  dependencies, `uv run` to execute scripts and tests (e.g. `uv run pytest`).
+  Never use pip or a manually created venv.
+  Package: src/stochastic_sims_energy_markets, tests in tests/ (pytest).
+  Quality gates (pre-commit + CI): `uv run ruff format`, `uv run ruff check`,
+  `uv run mypy` (strict, plus disallow_any_explicit), `uv run pytest`.
+  Typing: everything fully annotated. `Any` is forbidden everywhere except
+  stochastic_sims_energy_markets.external.*, the boundary for external APIs,
+  which must return typed objects. Any-returning I/O APIs (json, pickle, csv,
+  tomllib, yaml, requests, httpx, numpy.load, pandas.read_*) are banned by
+  ruff TID251 outside external.*. Use numpy.typing.NDArray[np.float64] etc.
+  for arrays, never bare generics.
+  Complexity: cognitive complexity <= 10 per function (`uv run complexipy`);
+  ruff enforces cyclomatic <= 8, <= 5 args (<= 3 positional), <= 8 branches,
+  <= 4 returns, <= 40 statements, nesting <= 3, <= 3 boolean terms per
+  condition. Group model parameters in frozen dataclasses rather than long
+  argument lists; prefer vectorised numpy over nested loops. Never silence
+  these with noqa; refactor instead.
+
 # Project context (optional)
 # This is shown to AI when creating artifacts.
 # Add your tech stack, conventions, style guides, domain knowledge, etc.

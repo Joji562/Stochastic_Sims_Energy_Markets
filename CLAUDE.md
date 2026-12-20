@@ -29,3 +29,32 @@ discuss? → propose → apply ⇄ ingest → verify / review → archive
 Changes can be parked（暫存）— temporarily moved out of `docs/spectra/changes/`. Parked changes won't appear in `spxa list` but can be found with `spxa list --parked`. To restore: `spxa unpark <name>`. The `/spectra-apply` and `/spectra-ingest` skills disclose parking and restore when the named operation is already explicitly requested; respect a known refusal, otherwise ask for missing authorization.
 
 <!-- SPECTRA:END -->
+
+# Project Rules
+
+## 1. Always use Spectra
+
+- Make all code changes through a Spectra change: propose → apply ⇄ ingest → verify / review → archive.
+- Do not write production code without an active Spectra change.
+- TDD is on (`.spectra.yaml`). Write the failing test first, then write the code.
+
+## 2. Always run the quality gates
+
+Run all the gates after each code change and before each commit. All gates must pass.
+
+1. `uv run ruff format` (formatting)
+2. `uv run ruff check` (linting, typing annotations, cyclomatic complexity, size limits)
+3. `uv run mypy` (strict type check)
+4. `uv run complexipy` (cognitive complexity)
+5. `uv run pytest` (tests)
+
+The pre-commit hook and CI (`.github/workflows/ci.yml`) run the same gates. The settings are in `pyproject.toml`.
+
+- Do not use `Any` outside `src/stochastic_sims_energy_markets/external/`. Convert external data into typed objects in that package.
+- Do not use `# noqa`, `# type: ignore` or other comments to make a gate pass. Make the code simpler or correct the types.
+- Do not change the gate settings in `pyproject.toml` unless the user approves it.
+- Use `uv` for all Python commands. Do not use `pip`.
+
+## 3. Always use Simplified Technical English
+
+Write all prose in Simplified Technical English (ASD-STE100). This includes replies to the user, Spectra artifacts, docstrings, comments, commit messages and the README. The rules are in the `/ste` skill (`.claude/skills/ste/SKILL.md`).
