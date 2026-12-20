@@ -1,0 +1,6 @@
+# Spectra writes its files with LF line endings; keep git in step so they
+# don't show as modified on Windows (core.autocrlf would write CRLF).
+.claude/**        text eol=lf
+docs/spectra/**   text eol=lf
+.spectra.yaml     text eol=lf
+CLAUDE.md         text eol=lf
