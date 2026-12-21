@@ -11,6 +11,7 @@ from typing import override
 
 import numpy as np
 
+from stochastic_sims_energy_markets.models._validation import check_time
 from stochastic_sims_energy_markets.simulation import (
     FloatArray,
     InvalidParameterError,
@@ -105,18 +106,13 @@ class SchwartzOneFactor(StochasticProcess):
 
     def mean_log_price(self, t: float) -> float:
         """The mean of X(t): ln(s0) * e^(-kappa t) + alpha * (1 - e^(-kappa t))."""
-        _check_time(t)
+        check_time(t)
         decay = math.exp(-self._params.kappa * t)
         one_minus_decay = -math.expm1(-self._params.kappa * t)
         return math.log(self._params.s0) * decay + self._params.alpha * one_minus_decay
 
     def variance_log_price(self, t: float) -> float:
         """The variance of X(t): sigma^2 * (1 - e^(-2 kappa t)) / (2 kappa)."""
-        _check_time(t)
+        check_time(t)
         kappa = self._params.kappa
         return self._params.sigma**2 * -math.expm1(-2.0 * kappa * t) / (2.0 * kappa)
-
-
-def _check_time(t: float) -> None:
-    if not (math.isfinite(t) and t >= 0):
-        raise InvalidParameterError(f"t must be finite and >= 0, got {t}")
