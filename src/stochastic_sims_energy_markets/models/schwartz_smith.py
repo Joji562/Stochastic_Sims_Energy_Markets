@@ -1,11 +1,15 @@
-"""The Schwartz-Smith (2000) two-factor model of an energy spot price, real-world measure.
+"""The Schwartz-Smith (2000) two-factor model of an energy spot price.
 
 The log price is the sum of a short-term deviation chi and a long-term level xi:
 
     ln S = chi + xi
-    d chi = -kappa * chi dt + sigma_chi dW_chi
-    d xi  = mu_xi dt + sigma_xi dW_xi
+    d chi = (-kappa * chi - lambda_chi) dt + sigma_chi dW_chi
+    d xi  = (mu_xi - lambda_xi) dt + sigma_xi dW_xi
     dW_chi * dW_xi = rho dt
+
+lambda_chi and lambda_xi are the risk premiums. With lambda_chi = lambda_xi = 0 the
+dynamics are the real-world dynamics. With the market risk premiums they are the
+risk-neutral dynamics, which give futures prices.
 """
 
 import math
@@ -35,6 +39,11 @@ class SchwartzSmithParams:
     - mu_xi: drift of xi, per year
     - sigma_xi: volatility of xi, per square root of a year, > 0
     - rho: correlation of the two Brownian motions, strictly between -1 and 1
+    - lambda_chi: risk premium of chi, per year, default 0
+    - lambda_xi: risk premium of xi, per year, default 0
+
+    With lambda_chi = lambda_xi = 0 the model is the real-world model. With the
+    market risk premiums it is the risk-neutral model.
     """
 
     chi0: float
@@ -44,6 +53,8 @@ class SchwartzSmithParams:
     mu_xi: float
     sigma_xi: float
     rho: float
+    lambda_chi: float = 0.0
+    lambda_xi: float = 0.0
 
     def __post_init__(self) -> None:
         values = {
@@ -54,6 +65,8 @@ class SchwartzSmithParams:
             "mu_xi": self.mu_xi,
             "sigma_xi": self.sigma_xi,
             "rho": self.rho,
+            "lambda_chi": self.lambda_chi,
+            "lambda_xi": self.lambda_xi,
         }
         for name, value in values.items():
             if not math.isfinite(value):
@@ -70,6 +83,11 @@ class SchwartzSmith(StochasticProcess):
 
     The model has 2 independent Brownian motions. The diffusion matrix is the
     Cholesky factor of the instantaneous covariance, so it holds the correlation rho.
+
+    The model has no measure selection. It simulates the dynamics that its parameters
+    give: lambda_chi = lambda_xi = 0 gives the real-world measure. To simulate the
+    real-world measure with calibrated parameters, use a copy of the parameters with
+    dataclasses.replace(params, lambda_chi=0.0, lambda_xi=0.0).
     """
 
     def __init__(self, params: SchwartzSmithParams) -> None:
@@ -105,8 +123,8 @@ class SchwartzSmith(StochasticProcess):
     @override
     def drift(self, state: FloatArray, *, t: float) -> FloatArray:
         drift = np.empty_like(state)
-        drift[:, 0] = -self._params.kappa * state[:, 0]
-        drift[:, 1] = self._params.mu_xi
+        drift[:, 0] = -self._params.kappa * state[:, 0] - self._params.lambda_chi
+        drift[:, 1] = self._params.mu_xi - self._params.lambda_xi
         return drift
 
     @override
@@ -123,8 +141,8 @@ class SchwartzSmith(StochasticProcess):
     ) -> FloatArray:
         """Move [chi, xi] forward by `dt` with the exact transition.
 
-        chi(t+dt) = chi(t) e^(-kappa dt) + eps_chi
-        xi(t+dt)  = xi(t) + mu_xi dt + eps_xi
+        chi(t+dt) = chi(t) e^(-kappa dt) - (1 - e^(-kappa dt)) lambda_chi / kappa + eps_chi
+        xi(t+dt)  = xi(t) + (mu_xi - lambda_xi) dt + eps_xi
 
         (eps_chi, eps_xi) is bivariate normal with mean 0 and:
         Var(eps_chi) = sigma_chi^2 (1 - e^(-2 kappa dt)) / (2 kappa)
@@ -141,23 +159,58 @@ class SchwartzSmith(StochasticProcess):
 
         z = rng.standard_normal((state.shape[0], 2))
         advanced = np.empty_like(state)
-        advanced[:, 0] = state[:, 0] * math.exp(-p.kappa * dt) + l11 * z[:, 0]
-        advanced[:, 1] = state[:, 1] + p.mu_xi * dt + l21 * z[:, 0] + l22 * z[:, 1]
+        chi_shift = self._chi_mean_shift(dt)
+        xi_shift = (p.mu_xi - p.lambda_xi) * dt
+        advanced[:, 0] = state[:, 0] * math.exp(-p.kappa * dt) + chi_shift + l11 * z[:, 0]
+        advanced[:, 1] = state[:, 1] + xi_shift + l21 * z[:, 0] + l22 * z[:, 1]
         return advanced
 
     def mean_log_price(self, t: float) -> float:
-        """The mean of chi(t) + xi(t): e^(-kappa t) chi0 + xi0 + mu_xi t."""
+        """The mean of chi(t) + xi(t).
+
+        e^(-kappa t) chi0 - (1 - e^(-kappa t)) lambda_chi / kappa + xi0 + (mu_xi - lambda_xi) t
+        """
         check_time(t)
         p = self._params
-        return math.exp(-p.kappa * t) * p.chi0 + p.xi0 + p.mu_xi * t
+        chi_mean = math.exp(-p.kappa * t) * p.chi0 + self._chi_mean_shift(t)
+        return chi_mean + p.xi0 + (p.mu_xi - p.lambda_xi) * t
 
     def variance_log_price(self, t: float) -> float:
-        """The variance of chi(t) + xi(t).
+        """The variance of chi(t) + xi(t). It does not depend on the risk premiums.
 
         (1 - e^(-2 kappa t)) sigma_chi^2 / (2 kappa) + sigma_xi^2 t
         + 2 (1 - e^(-kappa t)) rho sigma_chi sigma_xi / kappa
         """
         check_time(t)
+        return self._log_price_variance(t)
+
+    def futures_price(self, state: FloatArray, *, tau: float) -> FloatArray:
+        """The closed-form futures price for each path, Schwartz and Smith (2000), eq. 9.
+
+        ln F = e^(-kappa tau) chi + xi + A(tau)
+        A(tau) = (mu_xi - lambda_xi) tau - (1 - e^(-kappa tau)) lambda_chi / kappa
+                 + Var(chi(tau) + xi(tau)) / 2
+
+        `state` has the shape (n_paths, 2) and `tau` is the time to maturity in years.
+        The result is the expected spot price at time tau later under the dynamics of
+        the model. With the market risk premiums it is the futures price.
+        """
+        check_time(tau)
+        p = self._params
+        a = (
+            (p.mu_xi - p.lambda_xi) * tau
+            + self._chi_mean_shift(tau)
+            + 0.5 * self._log_price_variance(tau)
+        )
+        return np.exp(math.exp(-p.kappa * tau) * state[:, 0] + state[:, 1] + a)
+
+    def _chi_mean_shift(self, dt: float) -> float:
+        """Mean shift of chi from lambda_chi: -(1 - e^(-kappa dt)) lambda_chi / kappa."""
+        p = self._params
+        return math.expm1(-p.kappa * dt) * p.lambda_chi / p.kappa
+
+    def _log_price_variance(self, t: float) -> float:
+        """The variance of chi(t) + xi(t), with no time check."""
         p = self._params
         chi_part = -math.expm1(-2.0 * p.kappa * t) * p.sigma_chi**2 / (2.0 * p.kappa)
         xi_part = p.sigma_xi**2 * t
