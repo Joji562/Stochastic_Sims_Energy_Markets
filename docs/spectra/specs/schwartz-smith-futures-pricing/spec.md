@@ -12,7 +12,7 @@ The Schwartz-Smith futures pricing capability gives the closed-form futures pric
 
 `A(tau) = (mu_xi − lambda_xi)·tau − (1 − e^(−kappa·tau))·lambda_chi/kappa + ½·[(1 − e^(−2·kappa·tau))·sigma_chi²/(2·kappa) + sigma_xi²·tau + 2·(1 − e^(−kappa·tau))·rho·sigma_chi·sigma_xi/kappa]`
 
-`tau` is the time to maturity in years. The result SHALL have the shape (n_paths,). The method SHALL raise `InvalidParameterError` if `tau` is less than 0 or not finite.
+`tau` is the time to maturity in years. The result SHALL have the shape (n_paths,). The method SHALL raise `InvalidParameterError` if `tau` is less than 0 or not finite, and the error message SHALL contain `tau`.
 
 #### Scenario: Known futures prices
 
@@ -45,16 +45,20 @@ The Schwartz-Smith futures pricing capability gives the closed-form futures pric
 #### Scenario: Invalid maturity is rejected
 
 - **WHEN** `futures_price` is called with `tau` equal to `-1.0`, `nan` or `inf`
-- **THEN** the system raises `InvalidParameterError`
+- **THEN** the system raises `InvalidParameterError`, and the message contains `tau`
 
 
 <!-- @trace
-source: add-schwartz-smith-futures-pricing
+source: add-schwartz-one-factor-futures-pricing
 updated: 2026-12-22
 code:
+  - src/stochastic_sims_energy_markets/models/_validation.py
+  - src/stochastic_sims_energy_markets/models/schwartz_one_factor.py
   - src/stochastic_sims_energy_markets/models/schwartz_smith.py
 tests:
+  - tests/models/test_schwartz_one_factor.py
   - tests/models/test_schwartz_smith.py
+  - tests/models/test_validation.py
 -->
 
 ---

@@ -195,7 +195,7 @@ class SchwartzSmith(StochasticProcess):
         The result is the expected spot price at time tau later under the dynamics of
         the model. With the market risk premiums it is the futures price.
         """
-        check_time(tau)
+        check_time(tau, name="tau")
         p = self._params
         a = (
             (p.mu_xi - p.lambda_xi) * tau

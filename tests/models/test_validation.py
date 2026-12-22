@@ -13,3 +13,8 @@ def test_check_time_rejects_an_invalid_time(t: float) -> None:
 @pytest.mark.parametrize("t", [0.0, 1.0])
 def test_check_time_accepts_a_valid_time(t: float) -> None:
     check_time(t)
+
+
+def test_check_time_names_the_given_argument() -> None:
+    with pytest.raises(InvalidParameterError, match=r"^tau must be finite and >= 0"):
+        check_time(-1.0, name="tau")

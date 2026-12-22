@@ -321,7 +321,7 @@ def test_futures_price_agrees_with_the_log_normal_moments(tau: float) -> None:
 # spectra-scenario: schwartz-smith-futures-pricing / Invalid maturity is rejected
 @pytest.mark.parametrize("tau", [-1.0, float("nan"), float("inf")])
 def test_invalid_maturity_is_rejected(tau: float) -> None:
-    with pytest.raises(InvalidParameterError):
+    with pytest.raises(InvalidParameterError, match="tau"):
         _model().futures_price(np.array([[0.2, 4.0]]), tau=tau)
 
 
