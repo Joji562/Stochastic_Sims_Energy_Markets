@@ -8,17 +8,17 @@ The Merton jump-diffusion model simulates a spot price whose log price is a Brow
 
 ### Requirement: Validated Merton parameters
 
-The system SHALL provide `MertonParams`, a frozen dataclass with the keyword-only fields `s0`, `mu`, `sigma`, `jump_intensity`, `jump_mean` and `jump_std`. The system SHALL raise `InvalidParameterError` if a field is not finite, if `s0` or `sigma` is not more than 0, if `jump_intensity` or `jump_std` is less than 0, or if `jump_mean + jump_std²/2` is more than `ln` of the largest float (about 709.78), so that `E[e^J]` is a finite float. The values `jump_intensity = 0` and `jump_std = 0` SHALL be accepted. The `mean_relative_jump` property SHALL return `k = e^(jump_mean + jump_std²/2) − 1`, which is `E[e^J] − 1`.
+The system SHALL provide `MertonParams`, a frozen dataclass with the keyword-only fields `s0`, `mu` and `sigma`. The system SHALL raise `InvalidParameterError` if a field is not finite, or if `s0` or `sigma` is not more than 0. The jump values are not in `MertonParams`: they are in the `CompoundPoissonJumps` that the caller gives to `Merton`.
 
 #### Scenario: Valid parameters
 
-- **WHEN** `MertonParams(s0=50.0, mu=0.05, sigma=0.3, jump_intensity=2.0, jump_mean=0.1, jump_std=0.15)` (the base parameters) or the same parameters with `jump_intensity=0.0` or `jump_std=0.0` are created
-- **THEN** the system raises no error, and `mean_relative_jump` of the base parameters is 0.117674291 to 9 decimal places
+- **WHEN** `MertonParams(s0=50.0, mu=0.05, sigma=0.3)` (the base parameters) or the same parameters with `mu=-0.1` are created
+- **THEN** the system raises no error
 
 #### Scenario: Invalid parameters
 
 - **WHEN** `MertonParams` is created with a field that breaks a rule
-- **THEN** the system raises `InvalidParameterError`
+- **THEN** the system raises `InvalidParameterError`, and the message contains the field name
 
 ##### Example: bad fields
 
@@ -26,83 +26,92 @@ The system SHALL provide `MertonParams`, a frozen dataclass with the keyword-onl
 | ----- | ----- | ------ |
 | `s0` | 0.0 | not more than 0 |
 | `sigma` | 0.0 | not more than 0 |
-| `jump_intensity` | -1.0 | less than 0 |
-| `jump_std` | -0.1 | less than 0 |
 | `mu` | nan | not finite |
-| `jump_mean` | inf | not finite |
-| `jump_intensity` | inf | not finite |
-| `jump_std` | 40.0 | `E[e^J]` is not a finite float |
-| `jump_mean` | 710.0 | `E[e^J]` is not a finite float |
+| `s0` | inf | not finite |
 
 
 <!-- @trace
-source: add-merton-jump-diffusion
+source: add-heston-jump-model
 updated: 2026-12-26
 code:
   - src/stochastic_sims_energy_markets/models/__init__.py
+  - src/stochastic_sims_energy_markets/models/heston_jump.py
+  - src/stochastic_sims_energy_markets/models/jumps.py
   - src/stochastic_sims_energy_markets/models/merton.py
-  - src/stochastic_sims_energy_markets/simulation/process.py
-  - tests/simulation/fakes.py
 tests:
+  - tests/models/test_heston_jump.py
+  - tests/models/test_jumps.py
   - tests/models/test_merton.py
-  - tests/simulation/test_process.py
 -->
 
 ---
 ### Requirement: Merton dynamics with jumps
 
-The system SHALL provide `Merton(params)`, a `StochasticProcess` with 1 factor and 1 Brownian motion. The state is the log price X. With `k = mean_relative_jump`:
+The system SHALL provide `Merton(params, *, jumps)`, where `params` is a `MertonParams` and `jumps` is a `CompoundPoissonJumps`. It is a `StochasticProcess` with 1 factor and 1 Brownian motion. The state is the log price X:
 
+    dX = (mu − sigma²/2 − intensity·k) dt + sigma dW + J dN,   k = E[e^J] − 1 = jumps.sizes.exp_moment − 1
+
+The system SHALL raise `InvalidParameterError` if `jumps.sizes.exp_moment` is not finite, because the compensator needs E[e^J].
+
+- The properties `params` and `jumps` SHALL return the constructor arguments.
 - `initial_state` SHALL return `[ln s0]`.
-- `drift` SHALL return `mu − sigma²/2 − jump_intensity·k` for each path.
+- `drift` SHALL return `mu − sigma²/2 − intensity·k` for each path.
 - `diffusion` SHALL return `sigma` for each path.
 - `price` SHALL return `exp(X)`.
 - `has_exact_solution` and `has_jumps` SHALL be `True`.
-- `jump_increment(state, *, t, dt, rng)` SHALL return, for each path, `n·jump_mean + jump_std·√n·Z`, where `n` is a Poisson number with mean `jump_intensity·dt` and `Z` is a standard normal value. This is the sum of `n` independent normal jump sizes.
+- `jump_increment(state, *, t, dt, rng)` SHALL return `jumps.sum_in_step(n_paths=n_paths, dt=dt, rng=rng)` as the shape `(n_paths, 1)`.
+
+The base model of the scenarios is `Merton(MertonParams(s0=50.0, mu=0.05, sigma=0.3), jumps=CompoundPoissonJumps(intensity=2.0, sizes=NormalJumpSizes(mean=0.1, std=0.15)))`.
 
 #### Scenario: Model definition
 
-- **WHEN** a `Merton` is created with the base parameters
-- **THEN** `n_factors` is 1, `n_brownian` is 1, `has_exact_solution` and `has_jumps` are `True`, `initial_state()` returns `[ln 50]`, `drift` of the state `[[3.0], [4.0]]` returns `[[-0.230348581], [-0.230348581]]` to 9 decimal places, `diffusion` returns `[[[0.3]], [[0.3]]]`, and `price` of the state `[[ln 50]]` returns `[50.0]`
+- **WHEN** the base model is created
+- **THEN** `params` and `jumps` are the constructor arguments, `n_factors` is 1, `n_brownian` is 1, `has_exact_solution` and `has_jumps` are `True`, `initial_state()` returns `[ln 50]`, `drift` of the state `[[3.0], [4.0]]` returns `[[-0.230348581], [-0.230348581]]` to 9 decimal places, `diffusion` returns `[[[0.3]], [[0.3]]]`, and `price` of the state `[[ln 50]]` returns `[50.0]`
 
 #### Scenario: No jumps with zero intensity
 
-- **WHEN** `jump_increment` of a `Merton` with the base parameters and `jump_intensity=0.0` is called for 1 000 paths with `dt = 1.0`
+- **WHEN** `jump_increment` of the base model with `intensity=0.0` is called for 1 000 paths with `dt = 1.0`
 - **THEN** all the values are 0.0
 
 #### Scenario: Fixed jump size with zero jump_std
 
-- **WHEN** `jump_increment` of a `Merton` with the base parameters and `jump_std=0.0` is called for 10 000 paths with `dt = 1.0` and a fixed seed
-- **THEN** each value divided by `jump_mean` (0.1) is a whole number from 0 up, and some values are not 0
+- **WHEN** `jump_increment` of the base model with `NormalJumpSizes(mean=0.1, std=0.0)` is called for 10 000 paths with `dt = 1.0` and a fixed seed
+- **THEN** each value divided by 0.1 is a whole number from 0 up, and some values are not 0
+
+#### Scenario: Infinite exp moment is rejected
+
+- **WHEN** `Merton` is created with the base parameters and the jump sizes `ExponentialJumpSizes(mean=1.0)` or `NormalJumpSizes(mean=710.0, std=0.0)`
+- **THEN** the system raises `InvalidParameterError`
 
 
 <!-- @trace
-source: add-merton-jump-diffusion
+source: add-heston-jump-model
 updated: 2026-12-26
 code:
   - src/stochastic_sims_energy_markets/models/__init__.py
+  - src/stochastic_sims_energy_markets/models/heston_jump.py
+  - src/stochastic_sims_energy_markets/models/jumps.py
   - src/stochastic_sims_energy_markets/models/merton.py
-  - src/stochastic_sims_energy_markets/simulation/process.py
-  - tests/simulation/fakes.py
 tests:
+  - tests/models/test_heston_jump.py
+  - tests/models/test_jumps.py
   - tests/models/test_merton.py
-  - tests/simulation/test_process.py
 -->
 
 ---
 ### Requirement: Closed-form moments of the Merton model
 
-With `x0 = ln s0` and `k = mean_relative_jump`:
+With `x0 = ln s0`, `lam = jumps.intensity`, `k = jumps.sizes.exp_moment − 1`, `m1 = jumps.sizes.first_moment` and `m2 = jumps.sizes.second_moment`:
 
-- `mean_log_price(t)` SHALL return `x0 + (mu − sigma²/2 − jump_intensity·k + jump_intensity·jump_mean)·t`.
-- `variance_log_price(t)` SHALL return `(sigma² + jump_intensity·(jump_mean² + jump_std²))·t`.
+- `mean_log_price(t)` SHALL return `x0 + (mu − sigma²/2 − lam·k + lam·m1)·t`.
+- `variance_log_price(t)` SHALL return `(sigma² + lam·m2)·t`.
 - `mean_price(t)` SHALL return `s0·e^(mu·t)`.
 
 All three methods SHALL raise `InvalidParameterError` if `t` is less than 0 or not finite.
 
 #### Scenario: Known moment values
 
-- **WHEN** the three moments are calculated for the base parameters
+- **WHEN** the three moments are calculated for the base model
 - **THEN** the values agree with the table to 6 decimal places
 
 ##### Example: three times
@@ -120,16 +129,17 @@ All three methods SHALL raise `InvalidParameterError` if `t` is less than 0 or n
 
 
 <!-- @trace
-source: add-merton-jump-diffusion
+source: add-heston-jump-model
 updated: 2026-12-26
 code:
   - src/stochastic_sims_energy_markets/models/__init__.py
+  - src/stochastic_sims_energy_markets/models/heston_jump.py
+  - src/stochastic_sims_energy_markets/models/jumps.py
   - src/stochastic_sims_energy_markets/models/merton.py
-  - src/stochastic_sims_energy_markets/simulation/process.py
-  - tests/simulation/fakes.py
 tests:
+  - tests/models/test_heston_jump.py
+  - tests/models/test_jumps.py
   - tests/models/test_merton.py
-  - tests/simulation/test_process.py
 -->
 
 ---
@@ -139,21 +149,22 @@ tests:
 
 #### Scenario: One large exact step is correct
 
-- **WHEN** `simulate` is called with `Scheme.EXACT`, 100 000 paths, a fixed seed, the base parameters and `TimeGrid.uniform(horizon=1.0, n_steps=1)`
+- **WHEN** `simulate` is called with `Scheme.EXACT`, 100 000 paths, a fixed seed, the base model and `TimeGrid.uniform(horizon=1.0, n_steps=1)`
 - **THEN** the sample mean and the sample variance of X at t = 1, and the sample mean of the price at t = 1, agree with `mean_log_price(1.0)`, `variance_log_price(1.0)` and `mean_price(1.0)` within 4 standard errors, where the standard error of a sample variance uses the sample fourth central moment
 
 
 <!-- @trace
-source: add-merton-jump-diffusion
+source: add-heston-jump-model
 updated: 2026-12-26
 code:
   - src/stochastic_sims_energy_markets/models/__init__.py
+  - src/stochastic_sims_energy_markets/models/heston_jump.py
+  - src/stochastic_sims_energy_markets/models/jumps.py
   - src/stochastic_sims_energy_markets/models/merton.py
-  - src/stochastic_sims_energy_markets/simulation/process.py
-  - tests/simulation/fakes.py
 tests:
+  - tests/models/test_heston_jump.py
+  - tests/models/test_jumps.py
   - tests/models/test_merton.py
-  - tests/simulation/test_process.py
 -->
 
 ---
@@ -163,18 +174,19 @@ tests:
 
 #### Scenario: Euler agrees with the moments
 
-- **WHEN** `simulate` is called with `Scheme.EULER`, 50 000 paths, a fixed seed, the base parameters and `TimeGrid.uniform(horizon=1.0, n_steps=250)`
+- **WHEN** `simulate` is called with `Scheme.EULER`, 50 000 paths, a fixed seed, the base model and `TimeGrid.uniform(horizon=1.0, n_steps=250)`
 - **THEN** the sample mean and the sample variance of X at t = 1, and the sample mean of the price at t = 1, agree with the closed-form moments within 4 standard errors, where the standard error of a sample variance uses the sample fourth central moment
 
 <!-- @trace
-source: add-merton-jump-diffusion
+source: add-heston-jump-model
 updated: 2026-12-26
 code:
   - src/stochastic_sims_energy_markets/models/__init__.py
+  - src/stochastic_sims_energy_markets/models/heston_jump.py
+  - src/stochastic_sims_energy_markets/models/jumps.py
   - src/stochastic_sims_energy_markets/models/merton.py
-  - src/stochastic_sims_energy_markets/simulation/process.py
-  - tests/simulation/fakes.py
 tests:
+  - tests/models/test_heston_jump.py
+  - tests/models/test_jumps.py
   - tests/models/test_merton.py
-  - tests/simulation/test_process.py
 -->

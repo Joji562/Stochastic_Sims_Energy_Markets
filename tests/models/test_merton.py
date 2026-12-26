@@ -5,6 +5,12 @@ import numpy as np
 import pytest
 
 from stochastic_sims_energy_markets import models
+from stochastic_sims_energy_markets.models.jumps import (
+    CompoundPoissonJumps,
+    ExponentialJumpSizes,
+    JumpSizes,
+    NormalJumpSizes,
+)
 from stochastic_sims_energy_markets.models.merton import Merton, MertonParams
 from stochastic_sims_energy_markets.simulation import (
     FloatArray,
@@ -20,9 +26,13 @@ MEAN_PRICE_AT_ONE_YEAR = 52.563555  # mean_price(1.0) from the spec table
 
 
 def _params() -> MertonParams:
-    return MertonParams(
-        s0=50.0, mu=0.05, sigma=0.3, jump_intensity=2.0, jump_mean=0.1, jump_std=0.15
-    )
+    return MertonParams(s0=50.0, mu=0.05, sigma=0.3)
+
+
+def _jumps(*, intensity: float = 2.0, sizes: JumpSizes | None = None) -> CompoundPoissonJumps:
+    if sizes is None:
+        sizes = NormalJumpSizes(mean=0.1, std=0.15)
+    return CompoundPoissonJumps(intensity=intensity, sizes=sizes)
 
 
 # spectra-scenario: merton-jump-diffusion-model / Valid parameters
@@ -30,22 +40,14 @@ def _params() -> MertonParams:
     "changes",
     [
         pytest.param({}, id="base parameters"),
-        pytest.param({"jump_intensity": 0.0}, id="no jumps"),
-        pytest.param({"jump_std": 0.0}, id="fixed jump size"),
-        pytest.param({"jump_mean": -0.2}, id="negative jump mean"),
+        pytest.param({"mu": -0.1}, id="negative mu"),
     ],
 )
 def test_valid_parameters(changes: dict[str, float]) -> None:
     params = dataclasses.replace(_params(), **changes)
 
-    assert all(getattr(params, name) == value for name, value in changes.items())
-    assert (params.s0, params.mu, params.sigma) == (50.0, 0.05, 0.3)
-
-
-# spectra-scenario: merton-jump-diffusion-model / Valid parameters
-def test_mean_relative_jump() -> None:
-    # e^(0.1 + 0.15^2 / 2) - 1
-    assert _params().mean_relative_jump == pytest.approx(0.117674291, abs=5e-10)
+    assert (params.s0, params.sigma) == (50.0, 0.3)
+    assert params.mu == changes.get("mu", 0.05)
 
 
 # spectra-scenario: merton-jump-diffusion-model / Invalid parameters
@@ -55,13 +57,8 @@ def test_mean_relative_jump() -> None:
     [
         pytest.param("s0", 0.0, id="s0 not more than 0"),
         pytest.param("sigma", 0.0, id="sigma not more than 0"),
-        pytest.param("jump_intensity", -1.0, id="jump_intensity less than 0"),
-        pytest.param("jump_std", -0.1, id="jump_std less than 0"),
         pytest.param("mu", float("nan"), id="mu not finite"),
-        pytest.param("jump_mean", float("inf"), id="jump_mean not finite"),
-        pytest.param("jump_intensity", float("inf"), id="jump_intensity not finite"),
-        pytest.param("jump_std", 40.0, id="jump_std makes E[e^J] overflow"),
-        pytest.param("jump_mean", 710.0, id="jump_mean makes E[e^J] overflow"),
+        pytest.param("s0", float("inf"), id="s0 not finite"),
     ],
 )
 def test_invalid_parameters(field: str, value: float) -> None:
@@ -69,8 +66,8 @@ def test_invalid_parameters(field: str, value: float) -> None:
         dataclasses.replace(_params(), **{field: value})
 
 
-def _model(**changes: float) -> Merton:
-    return Merton(dataclasses.replace(_params(), **changes))
+def _model(*, intensity: float = 2.0, sizes: JumpSizes | None = None) -> Merton:
+    return Merton(_params(), jumps=_jumps(intensity=intensity, sizes=sizes))
 
 
 # spectra-scenario: merton-jump-diffusion-model / Model definition
@@ -79,6 +76,7 @@ def test_model_definition() -> None:
     state = np.array([[3.0], [4.0]])
 
     assert model.params == _params()
+    assert model.jumps == _jumps()
     assert (model.n_factors, model.n_brownian) == (1, 1)
     assert model.has_exact_solution is True
     assert model.has_jumps is True
@@ -88,9 +86,30 @@ def test_model_definition() -> None:
     np.testing.assert_allclose(model.price(np.array([[math.log(50.0)]])), [50.0])
 
 
+# spectra-scenario: merton-jump-diffusion-model / Infinite exp moment is rejected
+@pytest.mark.parametrize(
+    "sizes",
+    [
+        pytest.param(ExponentialJumpSizes(mean=1.0), id="exponential mean 1"),
+        pytest.param(NormalJumpSizes(mean=710.0, std=0.0), id="normal exponent overflows"),
+        pytest.param(NormalJumpSizes(mean=0.0, std=1e160), id="normal std squared overflows"),
+    ],
+)
+def test_infinite_exp_moment_is_rejected(sizes: JumpSizes) -> None:
+    with pytest.raises(InvalidParameterError, match="E\\[e\\^J\\]"):
+        Merton(_params(), jumps=_jumps(sizes=sizes))
+
+
+def test_exponential_jump_sizes_set_the_compensator() -> None:
+    # mu - sigma^2 / 2 - intensity (E[e^J] - 1) = 0.05 - 0.045 - 2.0 * 0.25
+    model = _model(sizes=ExponentialJumpSizes(mean=0.2))
+
+    np.testing.assert_allclose(model.drift(np.zeros((1, 1)), t=0.0), [[-0.495]], atol=1e-12)
+
+
 # spectra-scenario: merton-jump-diffusion-model / No jumps with zero intensity
 def test_no_jumps_with_zero_intensity() -> None:
-    jumps = _model(jump_intensity=0.0).jump_increment(
+    jumps = _model(intensity=0.0).jump_increment(
         np.zeros((1000, 1)), t=0.0, dt=1.0, rng=np.random.default_rng(5)
     )
 
@@ -99,7 +118,7 @@ def test_no_jumps_with_zero_intensity() -> None:
 
 # spectra-scenario: merton-jump-diffusion-model / Fixed jump size with zero jump_std
 def test_fixed_jump_size_with_zero_jump_std() -> None:
-    jumps = _model(jump_std=0.0).jump_increment(
+    jumps = _model(sizes=NormalJumpSizes(mean=0.1, std=0.0)).jump_increment(
         np.zeros((10_000, 1)), t=0.0, dt=1.0, rng=np.random.default_rng(6)
     )
     counts = jumps[:, 0] / 0.1
