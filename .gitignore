@@ -224,3 +224,6 @@ __marimo__/
 
 # Spectra app data
 .spectra/
+
+# Examples notebook data (downloaded from EIA)
+examples/data/
