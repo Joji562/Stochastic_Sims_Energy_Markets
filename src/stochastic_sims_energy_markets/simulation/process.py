@@ -24,7 +24,8 @@ class StochasticProcess(ABC):
     - price: (n_paths,)
 
     A model with an exact transition overrides `exact_advance` and sets
-    `has_exact_solution` to True.
+    `has_exact_solution` to True. A model with jumps overrides `jump_increment`
+    and sets `has_jumps` to True.
     """
 
     @property
@@ -40,6 +41,11 @@ class StochasticProcess(ABC):
     @property
     def has_exact_solution(self) -> bool:
         """True if `exact_advance` gives the exact transition of the process."""
+        return False
+
+    @property
+    def has_jumps(self) -> bool:
+        """True if `jump_increment` adds jumps. A model with jumps overrides both."""
         return False
 
     @abstractmethod
@@ -68,6 +74,16 @@ class StochasticProcess(ABC):
         """
         raise ExactSolutionNotAvailableError(f"{type(self).__name__} has no exact solution")
 
+    def jump_increment(
+        self, state: FloatArray, *, t: float, dt: float, rng: np.random.Generator
+    ) -> FloatArray:
+        """The change of the state from the jumps in (t, t + dt], shape (n_paths, n_factors).
+
+        The default returns zeros and draws no random numbers from `rng`. A model
+        with jumps overrides this method and sets `has_jumps` to True.
+        """
+        return np.zeros_like(state)
+
     @final
     def euler_advance(
         self, state: FloatArray, *, t: float, dt: float, rng: np.random.Generator
@@ -76,9 +92,14 @@ class StochasticProcess(ABC):
 
         new state = state + drift * dt + diffusion @ dW, for each path, where
         dW = sqrt(dt) * Z and Z has independent standard normal values with
-        the shape (n_paths, n_brownian). Models must not override this method.
+        the shape (n_paths, n_brownian). If `has_jumps` is True, the step also
+        adds `jump_increment`, which draws its random numbers after Z. A model
+        with no jumps draws only Z. Models must not override this method.
         """
         n_paths = state.shape[0]
         dw = math.sqrt(dt) * rng.standard_normal((n_paths, self.n_brownian))
         noise = (self.diffusion(state, t=t) @ dw[:, :, np.newaxis])[:, :, 0]
-        return state + self.drift(state, t=t) * dt + noise
+        advanced = state + self.drift(state, t=t) * dt + noise
+        if self.has_jumps:
+            advanced += self.jump_increment(state, t=t, dt=dt, rng=rng)
+        return advanced

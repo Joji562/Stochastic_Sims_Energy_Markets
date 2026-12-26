@@ -117,3 +117,26 @@ class ClockProcess(ZeroProcess):
     ) -> FloatArray:
         self.times_seen.append(t)
         return state + dt
+
+
+class JumpProcess(LinearProcess):
+    """A one-factor linear process with a jump increment of 0.25 for each path.
+
+    It records the `dt` of each call of `jump_increment`.
+    """
+
+    def __init__(self, *, drift: float) -> None:
+        super().__init__(x0=np.zeros(1), drift=np.array([drift]), diffusion=np.array([[0.0]]))
+        self.jump_dts: list[float] = []
+
+    @property
+    @override
+    def has_jumps(self) -> bool:
+        return True
+
+    @override
+    def jump_increment(
+        self, state: FloatArray, *, t: float, dt: float, rng: np.random.Generator
+    ) -> FloatArray:
+        self.jump_dts.append(dt)
+        return np.full_like(state, 0.25)

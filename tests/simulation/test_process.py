@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from stochastic_sims_energy_markets.simulation.errors import ExactSolutionNotAvailableError
-from tests.simulation.fakes import LinearProcess, ZeroProcess
+from tests.simulation.fakes import JumpProcess, LinearProcess, ZeroProcess
 
 
 # spectra-scenario: stochastic-simulation-engine / Default exact step raises an error
@@ -19,6 +19,17 @@ def test_default_properties() -> None:
 
     assert process.n_brownian == 2
     assert process.has_exact_solution is False
+    assert process.has_jumps is False
+
+
+# spectra-scenario: stochastic-simulation-engine / Default jump increment is zero
+def test_default_jump_increment_is_zero() -> None:
+    rng = np.random.default_rng(3)
+
+    jumps = ZeroProcess(n_factors=2).jump_increment(np.ones((3, 2)), t=0.0, dt=0.5, rng=rng)
+
+    np.testing.assert_array_equal(jumps, np.zeros((3, 2)))
+    assert rng.random() == np.random.default_rng(3).random()
 
 
 # spectra-scenario: stochastic-simulation-engine / Deterministic process
@@ -56,3 +67,26 @@ def test_euler_noise_has_variance_dt() -> None:
     standard_error_of_variance = dt * np.sqrt(2.0 / (n_paths - 1))
     assert abs(change.mean()) < 4 * standard_error_of_mean
     assert abs(change.var(ddof=1) - dt) < 4 * standard_error_of_variance
+
+
+# spectra-scenario: stochastic-simulation-engine / Jump increment is added
+def test_jump_increment_is_added() -> None:
+    process = JumpProcess(drift=2.0)
+    state = np.array([[1.0], [3.0]])
+
+    new_state = process.euler_advance(state, t=0.0, dt=0.5, rng=np.random.default_rng(0))
+
+    np.testing.assert_array_equal(new_state, [[2.25], [4.25]])
+    assert process.jump_dts == [0.5]
+
+
+# spectra-scenario: stochastic-simulation-engine / No extra random numbers without jumps
+def test_no_extra_random_numbers_without_jumps() -> None:
+    process = LinearProcess(x0=np.zeros(2), drift=np.zeros(2), diffusion=np.eye(2))
+    rng = np.random.default_rng(4)
+    reference = np.random.default_rng(4)
+
+    process.euler_advance(np.zeros((4, 2)), t=0.0, dt=0.1, rng=rng)
+    reference.standard_normal((4, 2))
+
+    assert rng.random() == reference.random()
