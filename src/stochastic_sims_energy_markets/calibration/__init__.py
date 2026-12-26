@@ -10,7 +10,21 @@ from stochastic_sims_energy_markets.calibration.fit import (
     Transform,
     fit_maximum_likelihood,
 )
+from stochastic_sims_energy_markets.calibration.heston_fit import (
+    EstimationError,
+    HestonFit,
+    HestonJumpFit,
+    JumpDetection,
+    detect_jumps,
+    fit_heston_jump_two_stage,
+    fit_heston_two_stage,
+)
 from stochastic_sims_energy_markets.calibration.kalman import FilterResult, kalman_filter
+from stochastic_sims_energy_markets.calibration.merton_fit import (
+    MertonFit,
+    fit_merton,
+    merton_log_likelihood,
+)
 from stochastic_sims_energy_markets.calibration.schwartz import (
     SchwartzOneFactorStateSpace,
     SchwartzSmithStateSpace,
@@ -31,12 +45,17 @@ from stochastic_sims_energy_markets.calibration.state_space import (
 __all__ = [
     "Bounded",
     "CalibrationData",
+    "EstimationError",
     "FilterResult",
     "FitResult",
     "Free",
     "GaussianState",
+    "HestonFit",
+    "HestonJumpFit",
+    "JumpDetection",
     "LinearMeasurement",
     "LinearTransition",
+    "MertonFit",
     "Positive",
     "PositiveWithFloor",
     "SchwartzOneFactorFit",
@@ -45,8 +64,13 @@ __all__ = [
     "SchwartzSmithStateSpace",
     "StateSpaceModel",
     "Transform",
+    "detect_jumps",
+    "fit_heston_jump_two_stage",
+    "fit_heston_two_stage",
     "fit_maximum_likelihood",
+    "fit_merton",
     "fit_schwartz_one_factor",
     "fit_schwartz_smith",
     "kalman_filter",
+    "merton_log_likelihood",
 ]
