@@ -8,6 +8,10 @@ from stochastic_sims_energy_markets.models.jumps import (
     JumpSizes,
     NormalJumpSizes,
 )
+from stochastic_sims_energy_markets.models.mean_reverting_jump import (
+    MeanRevertingJump,
+    MeanRevertingJumpParams,
+)
 from stochastic_sims_energy_markets.models.merton import Merton, MertonParams
 from stochastic_sims_energy_markets.models.schwartz_one_factor import (
     SchwartzOneFactor,
@@ -22,6 +26,8 @@ __all__ = [
     "HestonJump",
     "HestonParams",
     "JumpSizes",
+    "MeanRevertingJump",
+    "MeanRevertingJumpParams",
     "Merton",
     "MertonParams",
     "NormalJumpSizes",

@@ -5,8 +5,12 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.special import gammaln, logsumexp
 
+from stochastic_sims_energy_markets.calibration._mixture import (
+    checked_start_sizes,
+    normal_mixture_log_likelihood,
+    normal_sizes,
+)
 from stochastic_sims_energy_markets.calibration._series import check_positive, checked_series
 from stochastic_sims_energy_markets.calibration.fit import (
     FitResult,
@@ -20,7 +24,7 @@ from stochastic_sims_energy_markets.models import (
     MertonParams,
     NormalJumpSizes,
 )
-from stochastic_sims_energy_markets.simulation import FloatArray, InvalidParameterError
+from stochastic_sims_energy_markets.simulation import FloatArray
 
 _DEFAULT_TERMS = 10
 """The largest number of jumps in one step that the mixture counts."""
@@ -56,13 +60,7 @@ def fit_merton(
     """
     prices = checked_series(log_prices, name="log_prices", min_length=2)
     check_positive(dt, name="dt")
-    sizes = _normal_sizes(start_jumps)
-    if not sizes.std > 0.0:
-        raise InvalidParameterError(f"the start jump std must be > 0, got {sizes.std}")
-    if not start_jumps.intensity > 0.0:
-        raise InvalidParameterError(
-            f"the start jump intensity must be > 0, got {start_jumps.intensity}"
-        )
+    sizes = checked_start_sizes(start_jumps, model="Merton")
     returns = np.diff(prices)
 
     def model_of(theta: FloatArray) -> tuple[MertonParams, CompoundPoissonJumps]:
@@ -106,17 +104,8 @@ def merton_log_likelihood(
     prices = checked_series(log_prices, name="log_prices", min_length=2)
     check_positive(dt, name="dt")
     check_whole_number(n_max, name="n_max", low=1)
-    _normal_sizes(jumps)
+    normal_sizes(jumps, model="Merton")
     return _log_likelihood(np.diff(prices), params=params, jumps=jumps, dt=dt, n_max=n_max)
-
-
-def _normal_sizes(jumps: CompoundPoissonJumps) -> NormalJumpSizes:
-    sizes = jumps.sizes
-    if not isinstance(sizes, NormalJumpSizes):
-        raise InvalidParameterError(
-            f"the Merton likelihood needs NormalJumpSizes, got {type(sizes).__name__}"
-        )
-    return sizes
 
 
 def _log_likelihood(
@@ -127,14 +116,13 @@ def _log_likelihood(
     dt: float,
     n_max: int,
 ) -> float:
-    sizes = _normal_sizes(jumps)
-    mean, std = sizes.mean, sizes.std
-    compensator = jumps.intensity * math.expm1(mean + 0.5 * std * std)
+    sizes = normal_sizes(jumps, model="Merton")
+    compensator = jumps.intensity * math.expm1(sizes.mean + 0.5 * sizes.std * sizes.std)
     drift = (params.mu - 0.5 * params.sigma**2 - compensator) * dt
-    rate = jumps.intensity * dt
-    n = np.arange(n_max + 1 if rate > 0.0 else 1, dtype=np.float64)
-    log_weight = -rate + n * math.log(rate) - gammaln(n + 1.0) if rate > 0.0 else np.zeros(1)
-    variance = params.sigma**2 * dt + n * std * std
-    z = returns[:, np.newaxis] - drift - n * mean
-    log_terms = log_weight - 0.5 * np.log(2.0 * math.pi * variance) - z * z / (2.0 * variance)
-    return float(np.sum(logsumexp(log_terms, axis=1)))
+    return normal_mixture_log_likelihood(
+        returns - drift,
+        base_variance=params.sigma**2 * dt,
+        rate=jumps.intensity * dt,
+        sizes=sizes,
+        n_max=n_max,
+    )

@@ -20,6 +20,11 @@ from stochastic_sims_energy_markets.calibration.heston_fit import (
     fit_heston_two_stage,
 )
 from stochastic_sims_energy_markets.calibration.kalman import FilterResult, kalman_filter
+from stochastic_sims_energy_markets.calibration.mean_reverting_jump_fit import (
+    MeanRevertingJumpFit,
+    fit_mean_reverting_jump,
+    mean_reverting_jump_log_likelihood,
+)
 from stochastic_sims_energy_markets.calibration.merton_fit import (
     MertonFit,
     fit_merton,
@@ -55,6 +60,7 @@ __all__ = [
     "JumpDetection",
     "LinearMeasurement",
     "LinearTransition",
+    "MeanRevertingJumpFit",
     "MertonFit",
     "Positive",
     "PositiveWithFloor",
@@ -68,9 +74,11 @@ __all__ = [
     "fit_heston_jump_two_stage",
     "fit_heston_two_stage",
     "fit_maximum_likelihood",
+    "fit_mean_reverting_jump",
     "fit_merton",
     "fit_schwartz_one_factor",
     "fit_schwartz_smith",
     "kalman_filter",
+    "mean_reverting_jump_log_likelihood",
     "merton_log_likelihood",
 ]
