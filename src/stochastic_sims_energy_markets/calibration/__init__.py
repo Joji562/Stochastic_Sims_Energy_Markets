@@ -1,6 +1,7 @@
 """Calibration of the models to futures prices: the data, the state-space form and filters."""
 
 from stochastic_sims_energy_markets.calibration.data import CalibrationData
+from stochastic_sims_energy_markets.calibration.diagnostics import effective_sample_size, r_hat
 from stochastic_sims_energy_markets.calibration.fit import (
     Bounded,
     FitResult,
@@ -18,6 +19,12 @@ from stochastic_sims_energy_markets.calibration.heston_fit import (
     detect_jumps,
     fit_heston_jump_two_stage,
     fit_heston_two_stage,
+)
+from stochastic_sims_energy_markets.calibration.heston_mcmc import (
+    HestonMcmcFit,
+    HestonPriors,
+    McmcSettings,
+    fit_heston_mcmc,
 )
 from stochastic_sims_energy_markets.calibration.kalman import FilterResult, kalman_filter
 from stochastic_sims_energy_markets.calibration.mean_reverting_jump_fit import (
@@ -57,9 +64,12 @@ __all__ = [
     "GaussianState",
     "HestonFit",
     "HestonJumpFit",
+    "HestonMcmcFit",
+    "HestonPriors",
     "JumpDetection",
     "LinearMeasurement",
     "LinearTransition",
+    "McmcSettings",
     "MeanRevertingJumpFit",
     "MertonFit",
     "Positive",
@@ -71,7 +81,9 @@ __all__ = [
     "StateSpaceModel",
     "Transform",
     "detect_jumps",
+    "effective_sample_size",
     "fit_heston_jump_two_stage",
+    "fit_heston_mcmc",
     "fit_heston_two_stage",
     "fit_maximum_likelihood",
     "fit_mean_reverting_jump",
@@ -81,4 +93,5 @@ __all__ = [
     "kalman_filter",
     "mean_reverting_jump_log_likelihood",
     "merton_log_likelihood",
+    "r_hat",
 ]
